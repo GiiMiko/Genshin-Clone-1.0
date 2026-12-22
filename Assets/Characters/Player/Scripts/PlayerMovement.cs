@@ -1,58 +1,57 @@
 using UnityEngine;
 
+/// <summary>Camera-relative third-person movement, sprinting and one-pass CharacterController gravity.</summary>
 [RequireComponent(typeof(CharacterController))]
 public class PlayerMovement : MonoBehaviour
 {
-    public float moveSpeed = 6f;
-    public float gravity = -9.81f;
-    public float jumpHeight = 2f;
+    [Min(0f)] public float moveSpeed = 5f;
+    [Min(0f)] public float sprintSpeed = 8f;
+    [Min(0f)] public float acceleration = 18f;
+    [Min(0f)] public float rotationDegreesPerSecond = 720f;
+    [Min(0f)] public float jumpHeight = 1.6f;
+    public float gravity = -20f;
     public Transform cameraTransform;
 
     private CharacterController controller;
-    private Vector3 velocity;
-    private bool isGrounded;
+    private Vector3 planarVelocity;
+    private float verticalVelocity;
 
-    void Start()
+    private void Awake()
     {
         controller = GetComponent<CharacterController>();
-        if (cameraTransform == null)
-        {
-            cameraTransform = Camera.main.transform;
-        }
     }
 
-    void Update()
+    private void Update()
     {
-        // Check if the player is on the ground
-        isGrounded = controller.isGrounded;
-        if (isGrounded && velocity.y < 0f)
+        if (cameraTransform == null && Camera.main != null)
+            cameraTransform = Camera.main.transform;
+
+        Vector2 input = GameInput.Move;
+        Vector3 desiredDirection = new Vector3(input.x, 0f, input.y);
+        if (cameraTransform != null)
         {
-            velocity.y = -2f; // Small negative to keep grounded
+            Vector3 forward = Vector3.ProjectOnPlane(cameraTransform.forward, Vector3.up).normalized;
+            Vector3 right = Vector3.ProjectOnPlane(cameraTransform.right, Vector3.up).normalized;
+            desiredDirection = right * input.x + forward * input.y;
         }
+        desiredDirection = Vector3.ClampMagnitude(desiredDirection, 1f);
 
-        // Get input axes
-        float horizontal = Input.GetAxis("Horizontal");
-        float vertical = Input.GetAxis("Vertical");
+        float speed = GameInput.SprintHeld ? sprintSpeed : moveSpeed;
+        Vector3 targetVelocity = desiredDirection * speed;
+        planarVelocity = Vector3.MoveTowards(planarVelocity, targetVelocity, acceleration * Time.deltaTime);
 
-        // Calculate direction relative to the camera
-        Vector3 direction = (cameraTransform.right * horizontal + cameraTransform.forward * vertical);
-        direction.y = 0f;
-        if (direction.sqrMagnitude > 1f)
+        if (controller.isGrounded && verticalVelocity < 0f)
+            verticalVelocity = -2f;
+        if (controller.isGrounded && GameInput.JumpPressed)
+            verticalVelocity = Mathf.Sqrt(2f * Mathf.Max(0.01f, jumpHeight) * Mathf.Abs(gravity));
+        verticalVelocity += gravity * Time.deltaTime;
+
+        controller.Move((planarVelocity + Vector3.up * verticalVelocity) * Time.deltaTime);
+
+        if (desiredDirection.sqrMagnitude > 0.001f)
         {
-            direction.Normalize();
+            Quaternion facing = Quaternion.LookRotation(desiredDirection, Vector3.up);
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, facing, rotationDegreesPerSecond * Time.deltaTime);
         }
-
-        // Move the character
-        controller.Move(direction * moveSpeed * Time.deltaTime);
-
-        // Handle jump
-        if (Input.GetButtonDown("Jump") && isGrounded)
-        {
-            velocity.y = Mathf.Sqrt(jumpHeight * -2f * gravity);
-        }
-
-        // Apply gravity
-        velocity.y += gravity * Time.deltaTime;
-        controller.Move(velocity * Time.deltaTime);
     }
 }

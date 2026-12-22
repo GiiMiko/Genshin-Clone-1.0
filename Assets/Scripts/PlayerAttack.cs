@@ -1,45 +1,45 @@
+using System.Collections.Generic;
 using UnityEngine;
 
+/// <summary>Forward-offset melee hit volume; deduplicates enemies with multiple colliders.</summary>
 public class PlayerAttack : MonoBehaviour
 {
-    public int attackDamage = 25;
-    public float attackRange = 1.5f;
-    public LayerMask enemyLayers;
-    public float attackRate = 1f;
+    [Min(1)] public int attackDamage = 25;
+    [Min(0.1f)] public float attackRange = 1.5f;
+    [Min(0f)] public float attackForwardOffset = 1f;
+    public LayerMask enemyLayers = ~0;
+    [Min(0.01f)] public float attackRate = 1f;
 
-    private float nextAttackTime = 0f;
+    private float nextAttackTime;
+    private readonly HashSet<Health> targetsHit = new HashSet<Health>();
 
-    void Update()
+    private void Update()
     {
-        if (Time.time >= nextAttackTime)
+        if (Time.time >= nextAttackTime && GameInput.AttackPressed)
         {
-            if (Input.GetButtonDown("Fire1"))
-            {
-                Attack();
-                nextAttackTime = Time.time + 1f / attackRate;
-            }
+            Attack();
+            nextAttackTime = Time.time + 1f / Mathf.Max(0.01f, attackRate);
         }
     }
 
-    void Attack()
-    {
-        // Detect enemies in range of attack
-        Collider[] hitEnemies = Physics.OverlapSphere(transform.position, attackRange, enemyLayers);
+    private Vector3 AttackCenter => transform.position + Vector3.up + transform.forward * attackForwardOffset;
 
-        // Damage them
-        foreach (Collider enemy in hitEnemies)
+    public void Attack()
+    {
+        targetsHit.Clear();
+        Health self = GetComponent<Health>();
+        Collider[] colliders = Physics.OverlapSphere(AttackCenter, attackRange, enemyLayers, QueryTriggerInteraction.Ignore);
+        foreach (Collider colliderHit in colliders)
         {
-            Health enemyHealth = enemy.GetComponent<Health>();
-            if (enemyHealth != null)
-            {
-                enemyHealth.TakeDamage(attackDamage);
-            }
+            Health health = colliderHit.GetComponentInParent<Health>();
+            if (health != null && health != self && !health.IsDead && targetsHit.Add(health))
+                health.TakeDamage(attackDamage);
         }
     }
 
-    void OnDrawGizmosSelected()
+    private void OnDrawGizmosSelected()
     {
         Gizmos.color = Color.red;
-        Gizmos.DrawWireSphere(transform.position, attackRange);
+        Gizmos.DrawWireSphere(AttackCenter, attackRange);
     }
 }

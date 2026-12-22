@@ -1,31 +1,61 @@
 using UnityEngine;
 
+/// <summary>Orbit camera with vertical limits and optional obstruction handling.</summary>
 public class CameraFollow : MonoBehaviour
 {
     public Transform target;
     public Vector3 offset = new Vector3(0f, 2f, -4f);
-    public float sensitivity = 5f;
+    [Min(0f)] public float sensitivity = 2f;
     public float minYAngle = -35f;
     public float maxYAngle = 60f;
+    [Min(0f)] public float obstacleRadius = 0.15f;
+    public LayerMask obstacleLayers = ~0;
 
-    private float currentX = 0f;
-    private float currentY = 0f;
+    private float yaw;
+    private float pitch;
+    private bool cursorLocked = true;
 
-    void LateUpdate()
+    private void Start()
     {
-        if (target == null)
+        yaw = transform.eulerAngles.y;
+        SetCursorLocked(true);
+    }
+
+    private void OnDisable()
+    {
+        if (Application.isPlaying) SetCursorLocked(false);
+    }
+
+    private void LateUpdate()
+    {
+        if (target == null) return;
+
+        if (GameInput.CancelPressed) SetCursorLocked(!cursorLocked);
+        if (cursorLocked)
         {
-            return;
+            Vector2 look = GameInput.Look * sensitivity;
+            yaw += look.x;
+            pitch = Mathf.Clamp(pitch - look.y, minYAngle, maxYAngle);
         }
 
-        currentX += Input.GetAxis("Mouse X") * sensitivity;
-        currentY -= Input.GetAxis("Mouse Y") * sensitivity;
-        currentY = Mathf.Clamp(currentY, minYAngle, maxYAngle);
+        Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f);
+        Vector3 pivot = target.position + Vector3.up * offset.y;
+        Vector3 desired = pivot + rotation * new Vector3(offset.x, 0f, offset.z);
+        Vector3 ray = desired - pivot;
+        float distance = ray.magnitude;
 
-        Quaternion rotation = Quaternion.Euler(currentY, currentX, 0);
-        Vector3 desiredPosition = target.position + rotation * offset;
+        if (distance > 0.01f && Physics.SphereCast(pivot, obstacleRadius, ray / distance,
+                out RaycastHit hit, distance, obstacleLayers, QueryTriggerInteraction.Ignore))
+            desired = pivot + ray.normalized * Mathf.Max(0.1f, hit.distance - obstacleRadius);
 
-        transform.position = desiredPosition;
-        transform.LookAt(target.position + Vector3.up * offset.y);
+        transform.position = desired;
+        transform.rotation = Quaternion.LookRotation(pivot - transform.position, Vector3.up);
+    }
+
+    private void SetCursorLocked(bool locked)
+    {
+        cursorLocked = locked;
+        Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
+        Cursor.visible = !locked;
     }
 }
