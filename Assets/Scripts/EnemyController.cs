@@ -1,61 +1,53 @@
 using UnityEngine;
 
+/// <summary>Simple prototype pursuit AI; no navigation mesh needed for the flat demo arena.</summary>
 public class EnemyController : MonoBehaviour
 {
     public Transform target;
-    public float moveSpeed = 3f;
-    public float detectionRange = 10f;
-    public float attackRange = 1.5f;
-    public int attackDamage = 10;
-    public float attackCooldown = 1f;
+    [Min(0f)] public float moveSpeed = 3f;
+    [Min(0f)] public float detectionRange = 10f;
+    [Min(0f)] public float attackRange = 1.5f;
+    [Min(0)] public int attackDamage = 10;
+    [Min(0.01f)] public float attackCooldown = 1f;
 
-    private float lastAttackTime = 0f;
+    private float nextAttackTime;
+    private Health ownHealth;
+    private Health targetHealth;
 
-    void Update()
+    private void Awake()
     {
-        if (target == null)
-        {
-            return;
-        }
+        ownHealth = GetComponent<Health>();
+    }
 
-        float distance = Vector3.Distance(transform.position, target.position);
+    private void Update()
+    {
+        if (target == null || (ownHealth != null && ownHealth.IsDead)) return;
+        if (targetHealth == null) targetHealth = target.GetComponentInParent<Health>();
+        if (targetHealth != null && targetHealth.IsDead) return;
+
+        Vector3 displacement = target.position - transform.position;
+        displacement.y = 0f;
+        float distance = displacement.magnitude;
 
         if (distance <= attackRange)
         {
-            if (Time.time - lastAttackTime >= attackCooldown)
+            if (Time.time >= nextAttackTime)
             {
-                Attack();
-                lastAttackTime = Time.time;
+                if (targetHealth != null) targetHealth.TakeDamage(attackDamage);
+                nextAttackTime = Time.time + Mathf.Max(0.01f, attackCooldown);
             }
         }
-        else if (distance <= detectionRange)
+        else if (distance <= detectionRange && distance > 0.01f)
         {
-            // Move towards the player
-            Vector3 direction = (target.position - transform.position).normalized;
-            transform.position += direction * moveSpeed * Time.deltaTime;
-
-            // Rotate to face the player
-            if (direction != Vector3.zero)
-            {
-                Quaternion toRotation = Quaternion.LookRotation(direction, Vector3.up);
-                transform.rotation = Quaternion.Slerp(transform.rotation, toRotation, 5f * Time.deltaTime);
-            }
+            Vector3 direction = displacement / distance;
+            transform.position += direction * Mathf.Min(moveSpeed * Time.deltaTime, distance - attackRange);
+            Quaternion desiredRotation = Quaternion.LookRotation(direction, Vector3.up);
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, desiredRotation, 360f * Time.deltaTime);
         }
     }
 
-    void Attack()
+    private void OnDrawGizmosSelected()
     {
-        // Deal damage to the player if they have a Health component
-        Health playerHealth = target.GetComponent<Health>();
-        if (playerHealth != null)
-        {
-            playerHealth.TakeDamage(attackDamage);
-        }
-    }
-
-    void OnDrawGizmosSelected()
-    {
-        // Visualize detection and attack ranges
         Gizmos.color = Color.yellow;
         Gizmos.DrawWireSphere(transform.position, detectionRange);
         Gizmos.color = Color.red;
